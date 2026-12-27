@@ -20,6 +20,21 @@
                },
     "entity":  {
                    "binary_sensor":  {
+                                         "waiting_for_capacity":  {
+                                                           "name":  "Aguardando vaga"
+                                                       },
+                                         "draining":  {
+                                                           "name":  "Aguardando jobs terminarem"
+                                                       },
+                                         "degraded":  {
+                                                           "name":  "Operação degradada"
+                                                       },
+                                         "cache_ready":  {
+                                                           "name":  "Cache pronto"
+                                                       },
+                                         "cache_degraded":  {
+                                                           "name":  "Cache degradado"
+                                                       },
                                          "reachable":  {
                                                            "name":  "Acessível"
                                                        },
@@ -79,6 +94,48 @@
                                                 }
                               },
                    "sensor":  {
+                                  "capacity_in_use":  {
+                                                 "name":  "Vagas em uso"
+                                             },
+                                  "capacity_limit":  {
+                                                 "name":  "Limite de vagas"
+                                             },
+                                  "desired_runners":  {
+                                                 "name":  "Runners desejados"
+                                             },
+                                  "busy_runners":  {
+                                                 "name":  "Runners ocupados"
+                                             },
+                                  "provisioning_runners":  {
+                                                 "name":  "Runners em criação"
+                                             },
+                                  "removing_runners":  {
+                                                 "name":  "Runners em remoção"
+                                             },
+                                  "available_jobs":  {
+                                                 "name":  "Jobs disponíveis"
+                                             },
+                                  "consecutive_start_failures":  {
+                                                 "name":  "Falhas de início consecutivas"
+                                             },
+                                  "cache_entries":  {
+                                                 "name":  "Entradas no cache"
+                                             },
+                                  "next_retry":  {
+                                                 "name":  "Próxima tentativa"
+                                             },
+                                  "cache_bytes":  {
+                                                 "name":  "Tamanho do cache"
+                                             },
+                                  "last_failure_reason":  {
+                                                 "name":  "Motivo da última falha"
+                                             },
+                                  "group_status":  {
+                                                 "name":  "Grupo {resource}"
+                                             },
+                                  "disk_status":  {
+                                                 "name":  "Disco livre {resource}"
+                                             },
                                   "status":  {
                                                  "name":  "Status"
                                              },

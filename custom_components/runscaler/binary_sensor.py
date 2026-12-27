@@ -26,6 +26,12 @@ PENDING_CHANGES = BinarySensorEntityDescription(
 )
 
 
+HEALTH_FLAGS = tuple(
+    BinarySensorEntityDescription(key=key, translation_key=key)
+    for key in ("waiting_for_capacity", "draining", "degraded", "cache_ready", "cache_degraded")
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: RunscalerConfigEntry,
@@ -33,7 +39,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        RunscalerBinarySensor(coordinator, d) for d in (REACHABLE, CONNECTED, PENDING_CHANGES)
+        RunscalerBinarySensor(coordinator, d) for d in (REACHABLE, CONNECTED, PENDING_CHANGES, *HEALTH_FLAGS)
     )
 
 
@@ -43,16 +49,23 @@ class RunscalerBinarySensor(RunscalerEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        if self.entity_description.key == CONNECTED.key:
+        if self.entity_description.key not in (REACHABLE.key, PENDING_CHANGES.key):
             return super().available and self.coordinator.data.health is not None
         return super().available
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         data = self.coordinator.data
         match self.entity_description.key:
             case "reachable":
                 return data.health is not None
             case "connected":
-                return bool(data.scale_set.get("ready"))
+                return data.ready
+            case "waiting_for_capacity" | "draining" | "degraded" as key:
+                return data.any_runtime(key)
+            case "cache_ready" | "cache_degraded" as key:
+                cache = (data.health or {}).get("cache") or {}
+                if not cache.get("enabled"):
+                    return None
+                return cache.get("ready") if key == "cache_ready" else cache.get("degraded", False)
         return self.coordinator.pending_changes

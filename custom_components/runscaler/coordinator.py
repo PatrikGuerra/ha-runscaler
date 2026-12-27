@@ -52,13 +52,51 @@ class RunscalerData:
     log_lines: list[str] = field(default_factory=list)
 
     @property
-    def scale_set(self) -> dict[str, Any]:
-        sets = (self.health or {}).get("scale_sets") or [{}]
-        return sets[0] if isinstance(sets[0], dict) else {}
+    def groups(self) -> list[dict[str, Any]]:
+        groups = (self.health or {}).get("scale_sets")
+        if not isinstance(groups, list):
+            return []
+        return [group for group in groups if isinstance(group, dict)]
 
     @property
-    def metrics(self) -> dict[str, Any]:
-        return self.scale_set.get("metrics") or {}
+    def disks(self) -> list[dict[str, Any]]:
+        disks = (self.health or {}).get("disk")
+        return [disk for disk in disks if isinstance(disk, dict)] if isinstance(disks, list) else []
+
+    def total(self, key: str, section: str | None = None, default: int | None = None) -> int | None:
+        """An absent section means unknown. Go omits some zero counters within a section."""
+        values = []
+        for group in self.groups:
+            source = group.get(section) if section else group
+            if not isinstance(source, dict):
+                return None
+            value = source.get(key, default)
+            if type(value) is not int:
+                return None
+            values.append(value)
+        return sum(values) if values else None
+
+    def any_runtime(self, key: str) -> bool | None:
+        """An old runner may omit the entire runtime section."""
+        values = [group.get("runtime") for group in self.groups]
+        values = [section.get(key) if isinstance(section, dict) else None for section in values]
+        if True in values:
+            return True
+        return False if values and all(v is False for v in values) else None
+
+    @property
+    def ready(self) -> bool | None:
+        groups = self.groups
+        if not groups:
+            return None
+        return all(group.get("ready") is True for group in groups)
+
+    @property
+    def last_error(self) -> str | None:
+        for group in sorted(self.groups, key=lambda g: str(g.get("name"))):
+            if error := group.get("last_error"):
+                return str(error) if len(self.groups) == 1 else f"{group.get('name')}: {error}"
+        return None
 
 
 class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):

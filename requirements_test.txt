@@ -1,1 +1,3 @@
 pytest-homeassistant-custom-component
+# The plugin patches a Bluetooth helper removed in habluetooth 10.
+habluetooth<10

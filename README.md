@@ -93,6 +93,19 @@ Entity ids are always in English, whatever the Home Assistant language.
 
 Entity names come in English and Brazilian Portuguese. Home Assistant picks them from the **system** language (Settings → System → General), not from your user profile.
 
+### Upgrading to 0.2.0
+
+Back up the integration folder, replace the component files and restart Home Assistant in a maintenance window. Existing dashboards retain their entity IDs. The connected binary sensor now checks every group. A runner that is deliberately draining can make it go off. Use reachable to detect a process outage and draining to identify a planned stop. A group removed from the response becomes unavailable and reuses its existing entity when it returns.
+
+### Host and runner health
+
+The integration reuses its existing `/healthz` poll. File-based controls, log access and drafts work with the management API disabled.
+
+- Capacity and lifecycle sensors report the concurrent limit, slots in use, requested runners, busy runners and runners starting or being removed.
+- Runtime sensors report consecutive start failures, the last failure category and the next scheduled retry. Binary sensors show capacity waits, draining and degraded operation. Reachability tracks HTTP access. The existing connected entity follows the readiness of all reported groups.
+- Each named scale set has a status sensor with its job counts and runtime details as attributes. Groups can appear after startup. The existing runner and job counters sum across groups. The existing free disk sensor reports the lowest free percentage across reported filesystems. Each filesystem also has its own sensor.
+- Cache sensors show readiness, degradation, entries and size when reported. Missing optional data is unknown. An absent group or filesystem becomes unavailable until it returns.
+
 ### Changing the config
 
 Changing a field does **not** touch runscaler. It only changes a draft, and `binary_sensor.runscaler_pending_changes` turns on. **Apply config** sends all fields at once. runscaler validates them, waits for running jobs to finish, and restarts.
