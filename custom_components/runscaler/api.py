@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -59,7 +60,12 @@ class ManagerClient:
                         raise ConfigEntryAuthFailed("Management credential expired or revoked")
                     if response.status != (200 if method == "GET" else 202):
                         raise APIError(response.status)
-                    data = await response.json()
+                    body = bytearray()
+                    async for part in response.content.iter_chunked(16384):
+                        if len(body) + len(part) > 1024 * 1024:
+                            raise APIError()
+                        body.extend(part)
+                    data = json.loads(body)
                     if not isinstance(data, dict):
                         raise APIError()
                     return data, response.headers.get("ETag")

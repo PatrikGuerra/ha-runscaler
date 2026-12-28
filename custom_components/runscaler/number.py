@@ -88,7 +88,10 @@ class RunscalerNumber(RunscalerEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        return self.entity_description.from_draft(self.coordinator.draft.get(self.entity_description.field))
+        value = self.coordinator.draft.get(self.entity_description.field)
+        if value == "auto":
+            return None
+        return self.entity_description.from_draft(value)
 
     async def async_set_native_value(self, value: float) -> None:
         self.coordinator.set_draft(self.entity_description.field, self.entity_description.to_draft(value))

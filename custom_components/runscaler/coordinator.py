@@ -35,6 +35,13 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+API_FIELDS = {
+    "min_runners": "minRunners",
+    "max_runners": "maxRunners",
+    "drain_timeout": "drainTimeout",
+    "log_level": "logLevel",
+}
+
 
 async def async_fetch_health(session: aiohttp.ClientSession, url: str) -> dict[str, Any] | None:
     """GET /healthz; None when runscaler is down or answers something unexpected."""
@@ -71,6 +78,8 @@ class RunscalerData:
         """An absent section means unknown. Go omits some zero counters within a section."""
         values = []
         for group in self.groups:
+            if group.get("state") == "missing":
+                return None
             source = group.get(section) if section else group
             if not isinstance(source, dict):
                 return None
@@ -91,7 +100,7 @@ class RunscalerData:
     @property
     def ready(self) -> bool | None:
         groups = self.groups
-        if not groups:
+        if not groups or any(group.get("state") == "missing" for group in groups):
             return None
         return all(group.get("ready") is True for group in groups)
 
@@ -115,6 +124,9 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
         self._session = async_get_clientsession(hass)
         self.api = None
         self.grants: dict[str, Any] = {}
+        self._revision: str | None = None
+        self._snapshot: dict[str, Any] | None = None
+        self._draft_original: dict[str, Any] = {}
         if CONF_API_URL in entry.data:
             self.api = ManagerClient(self._session, entry.data[CONF_API_URL], entry.data[CONF_API_TOKEN])
         else:
@@ -142,16 +154,67 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
             if self.grants[CONF_MANAGER_ID] != self.config_entry.data[CONF_MANAGER_ID]:
                 raise UpdateFailed("Unexpected manager identity")
 
+    async def _async_read_api(self) -> RunscalerData:
+        if not self.last_update_success:
+            await self._async_setup()
+            self._revision = None
+        status, _ = await self.api.request("status")
+        groups = status.get("scale_sets")
+        if not isinstance(groups, list) or any(not isinstance(group, dict) for group in groups):
+            raise UpdateFailed("Invalid management status")
+        for group in groups:
+            state = group.get("state")
+            if state not in ("ready", "missing", "reconnecting"):
+                raise UpdateFailed("Invalid group state")
+            if state != "missing":
+                group["ready"] = state == "ready"
+        if groups and all(g["state"] != "missing" for g in groups):
+            status["status"] = "ok" if all(g["ready"] for g in groups) else "degraded"
+
+        actions = self.grants["actions"]
+        revision = status.get("config_revision")
+        if "config:read" in actions and not isinstance(revision, str):
+            raise UpdateFailed("Missing management configuration revision")
+        if self._snapshot is None or revision != self._revision:
+            values = {}
+            etag = None
+            if "config:read" in actions:
+                response, _ = await self.api.request("config")
+                visible = response.get("config")
+                if not isinstance(visible, dict) or response.get("revision") != revision:
+                    raise UpdateFailed("Management configuration changed while reading")
+                groups_config = visible.get("scale_sets", [])
+                if not isinstance(groups_config, list) or any(not isinstance(g, dict) for g in groups_config):
+                    raise UpdateFailed("Invalid group configuration")
+                if len(groups_config) == 1:
+                    values.update(groups_config[0])
+                values.update({k: v for k, v in visible.items() if k in API_FIELDS})
+            if "settings:read" in actions:
+                desired, etag = await self.api.request("settings")
+                if not etag:
+                    raise UpdateFailed("Missing settings revision")
+                values.update(desired)
+            self._revision = revision
+            if values or "config:read" in actions:
+                config = {API_FIELDS[k]: v for k, v in values.items() if k in API_FIELDS and k in self.grants["fields"]}
+                if "name" in values:
+                    config["name"] = values["name"]
+                self._snapshot = {"config": config, "writtenAt": etag or revision}
+                if "settings:read" in actions and (self.draft is None or self.draft == self._draft_original):
+                    self._reset_draft(self._snapshot)
+        return RunscalerData(health=status, current=self._snapshot, result=None)
+
+    def _reset_draft(self, current: dict[str, Any]) -> None:
+        self.draft = dict(current["config"])
+        self._draft_original = dict(self.draft)
+        self._draft_base = current["writtenAt"]
+
     async def _async_update_data(self) -> RunscalerData:
         if self.api:
             try:
-                status, _ = await self.api.request("status")
+                return await self._async_read_api()
             except APIError as err:
                 raise UpdateFailed("Management service unavailable") from err
-            groups = status.get("scale_sets")
-            if not isinstance(groups, list) or any(not isinstance(g, dict) for g in groups):
-                raise UpdateFailed("Invalid management status")
-            return RunscalerData(health=status, current=None, result=None)
         health = await async_fetch_health(self._session, self.health_url)
         current, result, lines = await self.hass.async_add_executor_job(self._read_files)
         if health is None and current is None:
@@ -198,6 +261,8 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
     def pending_changes(self) -> bool:
         if not self.data or not self.data.current or self.draft is None:
             return False
+        if self.api:
+            return self.draft != self._draft_original
         return self.draft != self.data.current.get("config")
 
     def set_draft(self, key: str, value: Any) -> None:
@@ -208,7 +273,7 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
 
     def discard_draft(self) -> None:
         if self.data and self.data.current:
-            self.draft = dict(self.data.current.get("config") or {})
+            self._reset_draft(self.data.current)
         self.async_update_listeners()
 
     async def async_apply_config(self) -> None:
