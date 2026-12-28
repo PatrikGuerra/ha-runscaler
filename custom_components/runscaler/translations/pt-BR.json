@@ -1,23 +1,46 @@
 {
-    "config":  {
-                   "step":  {
-                                "user":  {
-                                             "title":  "Runscaler",
-                                             "description":  "Onde o Home Assistant acha o health do runscaler e a pasta de troca.",
-                                             "data":  {
-                                                          "health_url":  "URL do health",
-                                                          "exchange_dir":  "Pasta de troca"
-                                                      }
-                                         }
-                            },
-                   "error":  {
-                                 "cannot_connect":  "Não foi possível acessar a URL do health.",
-                                 "no_snapshot":  "O outbox/current-config.json não foi encontrado na pasta de troca."
-                             },
-                   "abort":  {
-                                 "already_configured":  "Esta pasta de troca já está configurada."
-                             }
-               },
+    "config": {
+        "step": {
+            "user": {
+                "title": "Runscaler",
+                "description": "Para HTTPS, preencha a URL e o token. Para usar arquivos, deixe ambos vazios e indique a URL de saúde e a pasta compartilhada.",
+                "data": {
+                    "health_url": "URL do health",
+                    "exchange_dir": "Pasta de troca",
+                    "api_url": "URL HTTPS",
+                    "api_token": "Token de acesso"
+                }
+            },
+            "reconfigure": {
+                "title": "Runscaler",
+                "description": "Para HTTPS, preencha a URL e o token. Para usar arquivos, deixe ambos vazios e indique a URL de saúde e a pasta compartilhada.",
+                "data": {
+                    "health_url": "URL do health",
+                    "exchange_dir": "Pasta de troca",
+                    "api_url": "URL HTTPS",
+                    "api_token": "Token de acesso"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Renovar acesso",
+                "data": {
+                    "api_token": "Token de acesso"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Confira a URL, o certificado e a conexão.",
+            "no_snapshot": "O outbox/current-config.json não foi encontrado na pasta de troca.",
+            "invalid_auth": "Token inválido ou expirado.",
+            "forbidden": "Conceda permissão de leitura do estado."
+        },
+        "abort": {
+            "already_configured": "Este gerenciador já está configurado.",
+            "wrong_manager": "O servidor pertence a outro gerenciador.",
+            "reauth_successful": "Acesso renovado.",
+            "reconfigure_successful": "Configuração atualizada."
+        }
+    },
     "entity":  {
                    "binary_sensor":  {
                                          "waiting_for_capacity":  {

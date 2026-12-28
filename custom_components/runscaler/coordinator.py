@@ -19,7 +19,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from . import exchange
+from .api import APIError, ManagerClient
 from .const import (
+    CONF_API_TOKEN,
+    CONF_API_URL,
+    CONF_MANAGER_ID,
     CONF_EXCHANGE_DIR,
     CONF_HEALTH_URL,
     DOMAIN,
@@ -108,9 +112,14 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
         super().__init__(
             hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=SCAN_INTERVAL
         )
-        self.health_url: str = entry.data[CONF_HEALTH_URL]
-        self.exchange_dir = Path(entry.data[CONF_EXCHANGE_DIR])
         self._session = async_get_clientsession(hass)
+        self.api = None
+        self.grants: dict[str, Any] = {}
+        if CONF_API_URL in entry.data:
+            self.api = ManagerClient(self._session, entry.data[CONF_API_URL], entry.data[CONF_API_TOKEN])
+        else:
+            self.health_url: str = entry.data[CONF_HEALTH_URL]
+            self.exchange_dir = Path(entry.data[CONF_EXCHANGE_DIR])
         # Editable config as the user is changing it; sent only by apply_config().
         self.draft: dict[str, Any] | None = None
         self._draft_base: str | None = None  # writtenAt of the snapshot the draft started from
@@ -124,7 +133,25 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
             exchange.tail_log(self.exchange_dir),
         )
 
+    async def _async_setup(self) -> None:
+        if self.api:
+            try:
+                self.grants = await self.api.capabilities()
+            except APIError as err:
+                raise UpdateFailed("Management service unavailable") from err
+            if self.grants[CONF_MANAGER_ID] != self.config_entry.data[CONF_MANAGER_ID]:
+                raise UpdateFailed("Unexpected manager identity")
+
     async def _async_update_data(self) -> RunscalerData:
+        if self.api:
+            try:
+                status, _ = await self.api.request("status")
+            except APIError as err:
+                raise UpdateFailed("Management service unavailable") from err
+            groups = status.get("scale_sets")
+            if not isinstance(groups, list) or any(not isinstance(g, dict) for g in groups):
+                raise UpdateFailed("Invalid management status")
+            return RunscalerData(health=status, current=None, result=None)
         health = await async_fetch_health(self._session, self.health_url)
         current, result, lines = await self.hass.async_add_executor_job(self._read_files)
         if health is None and current is None:
@@ -199,6 +226,8 @@ class RunscalerCoordinator(DataUpdateCoordinator[RunscalerData]):
         await self._async_submit(exchange.new_request(exchange.KIND_ACTION, action=action))
 
     async def _async_submit(self, request: dict[str, Any]) -> None:
+        if self.api:
+            raise HomeAssistantError("Action unavailable for this client")
         if self._pending is not None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="request_pending")
         try:

@@ -1,23 +1,46 @@
 {
-    "config":  {
-                   "step":  {
-                                "user":  {
-                                             "title":  "Runscaler",
-                                             "description":  "Where Home Assistant finds runscaler\u0027s health endpoint and the shared exchange folder.",
-                                             "data":  {
-                                                          "health_url":  "Health URL",
-                                                          "exchange_dir":  "Exchange folder"
-                                                      }
-                                         }
-                            },
-                   "error":  {
-                                 "cannot_connect":  "Cannot reach the health URL.",
-                                 "no_snapshot":  "outbox/current-config.json was not found in the exchange folder."
-                             },
-                   "abort":  {
-                                 "already_configured":  "This exchange folder is already configured."
-                             }
-               },
+    "config": {
+        "step": {
+            "user": {
+                "title": "Runscaler",
+                "description": "For HTTPS, enter the server URL and token. For file exchange, leave both blank and provide the health URL and exchange folder.",
+                "data": {
+                    "health_url": "Health URL",
+                    "exchange_dir": "Exchange folder",
+                    "api_url": "HTTPS URL",
+                    "api_token": "Access token"
+                }
+            },
+            "reconfigure": {
+                "title": "Runscaler",
+                "description": "For HTTPS, enter the server URL and token. For file exchange, leave both blank and provide the health URL and exchange folder.",
+                "data": {
+                    "health_url": "Health URL",
+                    "exchange_dir": "Exchange folder",
+                    "api_url": "HTTPS URL",
+                    "api_token": "Access token"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Renew access",
+                "data": {
+                    "api_token": "Access token"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Check the URL, certificate and connection.",
+            "no_snapshot": "outbox/current-config.json was not found in the exchange folder.",
+            "invalid_auth": "Invalid or expired token.",
+            "forbidden": "Grant status read access."
+        },
+        "abort": {
+            "already_configured": "This manager is already configured.",
+            "wrong_manager": "The server belongs to another manager.",
+            "reauth_successful": "Access renewed.",
+            "reconfigure_successful": "Configuration updated."
+        }
+    },
     "entity":  {
                    "binary_sensor":  {
                                          "waiting_for_capacity":  {
