@@ -4,6 +4,9 @@ from datetime import timedelta
 
 DOMAIN = "runscaler"
 
+CONF_API_URL = "api_url"
+CONF_API_TOKEN = "api_token"
+CONF_MANAGER_ID = "manager_id"
 CONF_HEALTH_URL = "health_url"
 CONF_EXCHANGE_DIR = "exchange_dir"
 

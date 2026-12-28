@@ -1,6 +1,7 @@
 """End-to-end tests of the integration against a fake runscaler (files + mocked /healthz)."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,101 @@ async def test_unload(hass: HomeAssistant, aioclient_mock, exchange_dir: Path):
     aioclient_mock.get(HEALTH_URL, json=HEALTH)
     entry = await setup(hass, exchange_dir)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_health_resources(hass: HomeAssistant, aioclient_mock, exchange_dir: Path):
+    """Use one health response even when several groups and disks are present."""
+    health = deepcopy(HEALTH)
+    alpha = health["scale_sets"][0]
+    alpha["name"] = "alpha"
+    alpha["runtime"] = {
+        "consecutive_start_failures": 2,
+        "waiting_for_capacity": True,
+        "next_retry_at": "2026-12-27T00:17:11Z",
+        "last_failure": {"reason": "oom", "timestamp": "2026-12-27T00:16:11Z", "oom_killed": True},
+    }
+    beta = {
+        "name": "beta",
+        "ready": False,
+        "busy": 2,
+        "metrics": {"assigned_jobs": 2, "desired_runners": 2},
+        "runtime": {"draining": True, "consecutive_start_failures": 0},
+    }
+    health["scale_sets"].append(beta)
+    health["capacity"] = {"limit": 4, "in_use": 2}
+    health["cache"] = {"enabled": True, "ready": False, "degraded": True, "entries": 7, "bytes": 256}
+    health["disk"].append({"filesystem": "/cache", "free_percent": 9.3})
+    health["status"] = "degraded"
+    aioclient_mock.get(HEALTH_URL, json=health)
+    entry = await setup(hass, exchange_dir)
+
+    def state(key):
+        return hass.states.get("sensor.runscaler_" + key).state
+
+    assert state("capacity_limit") == "4"
+    assert state("capacity_in_use") == "2"
+    assert state("desired_runners") == "3"
+    assert state("assigned_jobs") == "3"
+    assert state("busy_runners") == "2"
+    assert state("consecutive_start_failures") == "2"
+    assert state("last_failure_reason") == "oom"
+    assert state("next_retry").startswith("2026-12-27T00:17:11")
+    assert state("disk_free") == "9.3"
+    assert state("disk_cache") == "9.3"
+    assert state("cache_entries") == "7"
+    assert state("group_alpha") == "waiting"
+    assert state("group_beta") == "draining"
+    assert hass.states.get("sensor.runscaler_group_alpha").attributes["name"] == "alpha"
+    assert hass.states.get("sensor.runscaler_group_beta").attributes["busy"] == 2
+    assert hass.states.get("binary_sensor.runscaler_draining").state == "on"
+    assert hass.states.get("binary_sensor.runscaler_connected").state == "off"
+    assert hass.states.get("binary_sensor.runscaler_reachable").state == "on"
+    assert hass.states.get("binary_sensor.runscaler_cache_degraded").state == "on"
+    assert aioclient_mock.call_count == 1
+
+    coordinator = entry.runtime_data
+    data = deepcopy(coordinator.data)
+    health = data.health
+    health["scale_sets"].reverse()
+    health["disk"].reverse()
+    coordinator.async_set_updated_data(data)
+    await hass.async_block_till_done()
+    assert state("group_alpha") == "waiting"
+    assert state("assigned_jobs") == "3"
+    assert state("disk_cache") == "9.3"
+
+    data = deepcopy(data)
+    health = data.health
+    health["scale_sets"] = [{"name": "gamma", "ready": True}]
+    health.pop("disk")
+    coordinator.async_set_updated_data(data)
+    await hass.async_block_till_done()
+    assert state("group_beta") == "unavailable"
+    assert state("group_gamma") == "ready"
+    assert state("disk_cache") == "unavailable"
+    assert state("consecutive_start_failures") == "unknown"
+    assert state("assigned_jobs") == "unknown"
+    assert state("next_retry") == "unknown"
+    assert state("capacity_in_use") == "2"
+
+    data = deepcopy(data)
+    data.health = None
+    coordinator.async_set_updated_data(data)
+    await hass.async_block_till_done()
+    assert state("group_gamma") == "unavailable"
+    assert state("capacity_limit") == "unavailable"
+    assert hass.states.get("binary_sensor.runscaler_reachable").state == "off"
+    assert hass.states.get("binary_sensor.runscaler_waiting_for_capacity").state == "unavailable"
+    assert hass.states.get("button.runscaler_apply_config").state != "unavailable"
+
+
+async def test_partial_health_and_no_groups(hass: HomeAssistant, aioclient_mock, exchange_dir: Path):
+    aioclient_mock.get(HEALTH_URL, json={"status": "ok", "scale_sets": [], "cache": None, "disk": []})
+    await setup(hass, exchange_dir)
+    assert hass.states.get("sensor.runscaler_cache_bytes").state == "unknown"
+    assert hass.states.get("sensor.runscaler_consecutive_start_failures").state == "unknown"
+    assert hass.states.get("binary_sensor.runscaler_draining").state == "unknown"
+    assert hass.states.get("binary_sensor.runscaler_connected").state == "unknown"
+    assert hass.states.get("binary_sensor.runscaler_reachable").state == "on"
+    assert hass.states.get("sensor.runscaler_disk_free").state == "unknown"
+    assert hass.states.get("button.runscaler_apply_config").state != "unavailable"

@@ -1,25 +1,64 @@
 {
-    "config":  {
-                   "step":  {
-                                "user":  {
-                                             "title":  "Runscaler",
-                                             "description":  "Onde o Home Assistant acha o health do runscaler e a pasta de troca.",
-                                             "data":  {
-                                                          "health_url":  "URL do health",
-                                                          "exchange_dir":  "Pasta de troca"
-                                                      }
-                                         }
-                            },
-                   "error":  {
-                                 "cannot_connect":  "Não foi possível acessar a URL do health.",
-                                 "no_snapshot":  "O outbox/current-config.json não foi encontrado na pasta de troca."
-                             },
-                   "abort":  {
-                                 "already_configured":  "Esta pasta de troca já está configurada."
-                             }
-               },
+    "config": {
+        "step": {
+            "user": {
+                "title": "Runscaler",
+                "description": "Para HTTPS, preencha a URL e o token. Para usar arquivos, deixe ambos vazios e indique a URL de saúde e a pasta compartilhada.",
+                "data": {
+                    "health_url": "URL do health",
+                    "exchange_dir": "Pasta de troca",
+                    "api_url": "URL HTTPS",
+                    "api_token": "Token de acesso"
+                }
+            },
+            "reconfigure": {
+                "title": "Runscaler",
+                "description": "Para HTTPS, preencha a URL e o token. Para usar arquivos, deixe ambos vazios e indique a URL de saúde e a pasta compartilhada.",
+                "data": {
+                    "health_url": "URL do health",
+                    "exchange_dir": "Pasta de troca",
+                    "api_url": "URL HTTPS",
+                    "api_token": "Token de acesso"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Renovar acesso",
+                "data": {
+                    "api_token": "Token de acesso"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Confira a URL, o certificado e a conexão.",
+            "no_snapshot": "O outbox/current-config.json não foi encontrado na pasta de troca.",
+            "invalid_auth": "Token inválido ou expirado.",
+            "forbidden": "Conceda permissão de leitura do estado."
+        },
+        "abort": {
+            "operation_pending": "Aguarde o fim da operação antes de trocar a conexão.",
+            "already_configured": "Este gerenciador já está configurado.",
+            "wrong_manager": "O servidor pertence a outro gerenciador.",
+            "reauth_successful": "Acesso renovado.",
+            "reconfigure_successful": "Configuração atualizada."
+        }
+    },
     "entity":  {
                    "binary_sensor":  {
+                                         "waiting_for_capacity":  {
+                                                           "name":  "Aguardando vaga"
+                                                       },
+                                         "draining":  {
+                                                           "name":  "Aguardando jobs terminarem"
+                                                       },
+                                         "degraded":  {
+                                                           "name":  "Operação degradada"
+                                                       },
+                                         "cache_ready":  {
+                                                           "name":  "Cache pronto"
+                                                       },
+                                         "cache_degraded":  {
+                                                           "name":  "Cache degradado"
+                                                       },
                                          "reachable":  {
                                                            "name":  "Acessível"
                                                        },
@@ -79,6 +118,48 @@
                                                 }
                               },
                    "sensor":  {
+                                  "capacity_in_use":  {
+                                                 "name":  "Vagas em uso"
+                                             },
+                                  "capacity_limit":  {
+                                                 "name":  "Limite de vagas"
+                                             },
+                                  "desired_runners":  {
+                                                 "name":  "Runners desejados"
+                                             },
+                                  "busy_runners":  {
+                                                 "name":  "Runners ocupados"
+                                             },
+                                  "provisioning_runners":  {
+                                                 "name":  "Runners em criação"
+                                             },
+                                  "removing_runners":  {
+                                                 "name":  "Runners em remoção"
+                                             },
+                                  "available_jobs":  {
+                                                 "name":  "Jobs disponíveis"
+                                             },
+                                  "consecutive_start_failures":  {
+                                                 "name":  "Falhas de início consecutivas"
+                                             },
+                                  "cache_entries":  {
+                                                 "name":  "Entradas no cache"
+                                             },
+                                  "next_retry":  {
+                                                 "name":  "Próxima tentativa"
+                                             },
+                                  "cache_bytes":  {
+                                                 "name":  "Tamanho do cache"
+                                             },
+                                  "last_failure_reason":  {
+                                                 "name":  "Motivo da última falha"
+                                             },
+                                  "group_status":  {
+                                                 "name":  "Grupo {resource}"
+                                             },
+                                  "disk_status":  {
+                                                 "name":  "Disco livre {resource}"
+                                             },
                                   "status":  {
                                                  "name":  "Status"
                                              },
@@ -111,6 +192,9 @@
                                                     },
                                   "last_request":  {
                                                        "state":  {
+                                                           "queued": "Na fila",
+                                                           "running": "Em execução",
+                                                           "indeterminate": "Indeterminado",
                                                                      "pending":  "Pendente",
                                                                      "applied":  "Aplicado",
                                                                      "rejected":  "Recusado",
@@ -132,6 +216,14 @@
                             }
                },
     "exceptions":  {
+        "confirm_restart": {"message": "Pressione Reiniciar de novo em até 30 segundos para confirmar a reinicialização gradual."},
+        "invalid_auth": {"message": "Renove a credencial deste cliente."},
+        "permission_denied": {"message": "A credencial não permite esta ação."},
+        "invalid_patch": {"message": "Confira os campos alterados e seus limites."},
+        "stale_config": {"message": "A configuração mudou. Revise os valores atuais antes de aplicar de novo."},
+        "conflicting_request": {"message": "Confira a solicitação anterior antes de enviar outra alteração."},
+        "try_later": {"message": "O gerenciador está ocupado. Aguarde antes de tentar novamente."},
+        "uncertain_operation": {"message": "Resultado incerto. Confira o gerenciador antes de enviar outra solicitação."},
                        "request_pending":  {
                                                "message":  "Já existe um pedido pendente. Espere o runscaler responder."
                                            },

@@ -1,25 +1,64 @@
 {
-    "config":  {
-                   "step":  {
-                                "user":  {
-                                             "title":  "Runscaler",
-                                             "description":  "Where Home Assistant finds runscaler\u0027s health endpoint and the shared exchange folder.",
-                                             "data":  {
-                                                          "health_url":  "Health URL",
-                                                          "exchange_dir":  "Exchange folder"
-                                                      }
-                                         }
-                            },
-                   "error":  {
-                                 "cannot_connect":  "Cannot reach the health URL.",
-                                 "no_snapshot":  "outbox/current-config.json was not found in the exchange folder."
-                             },
-                   "abort":  {
-                                 "already_configured":  "This exchange folder is already configured."
-                             }
-               },
+    "config": {
+        "step": {
+            "user": {
+                "title": "Runscaler",
+                "description": "For HTTPS, enter the server URL and token. For file exchange, leave both blank and provide the health URL and exchange folder.",
+                "data": {
+                    "health_url": "Health URL",
+                    "exchange_dir": "Exchange folder",
+                    "api_url": "HTTPS URL",
+                    "api_token": "Access token"
+                }
+            },
+            "reconfigure": {
+                "title": "Runscaler",
+                "description": "For HTTPS, enter the server URL and token. For file exchange, leave both blank and provide the health URL and exchange folder.",
+                "data": {
+                    "health_url": "Health URL",
+                    "exchange_dir": "Exchange folder",
+                    "api_url": "HTTPS URL",
+                    "api_token": "Access token"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Renew access",
+                "data": {
+                    "api_token": "Access token"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Check the URL, certificate and connection.",
+            "no_snapshot": "outbox/current-config.json was not found in the exchange folder.",
+            "invalid_auth": "Invalid or expired token.",
+            "forbidden": "Grant status read access."
+        },
+        "abort": {
+            "operation_pending": "Wait for the active operation before switching connections.",
+            "already_configured": "This manager is already configured.",
+            "wrong_manager": "The server belongs to another manager.",
+            "reauth_successful": "Access renewed.",
+            "reconfigure_successful": "Configuration updated."
+        }
+    },
     "entity":  {
                    "binary_sensor":  {
+                                         "waiting_for_capacity":  {
+                                                           "name":  "Waiting for capacity"
+                                                       },
+                                         "draining":  {
+                                                           "name":  "Draining"
+                                                       },
+                                         "degraded":  {
+                                                           "name":  "Degraded"
+                                                       },
+                                         "cache_ready":  {
+                                                           "name":  "Cache ready"
+                                                       },
+                                         "cache_degraded":  {
+                                                           "name":  "Cache degraded"
+                                                       },
                                          "reachable":  {
                                                            "name":  "Reachable"
                                                        },
@@ -79,6 +118,48 @@
                                                 }
                               },
                    "sensor":  {
+                                  "capacity_in_use":  {
+                                                 "name":  "Capacity in use"
+                                             },
+                                  "capacity_limit":  {
+                                                 "name":  "Capacity limit"
+                                             },
+                                  "desired_runners":  {
+                                                 "name":  "Desired runners"
+                                             },
+                                  "busy_runners":  {
+                                                 "name":  "Busy runners"
+                                             },
+                                  "provisioning_runners":  {
+                                                 "name":  "Runners starting"
+                                             },
+                                  "removing_runners":  {
+                                                 "name":  "Runners being removed"
+                                             },
+                                  "available_jobs":  {
+                                                 "name":  "Available jobs"
+                                             },
+                                  "consecutive_start_failures":  {
+                                                 "name":  "Consecutive start failures"
+                                             },
+                                  "cache_entries":  {
+                                                 "name":  "Cache entries"
+                                             },
+                                  "next_retry":  {
+                                                 "name":  "Next retry"
+                                             },
+                                  "cache_bytes":  {
+                                                 "name":  "Cache size"
+                                             },
+                                  "last_failure_reason":  {
+                                                 "name":  "Last failure reason"
+                                             },
+                                  "group_status":  {
+                                                 "name":  "Group {resource}"
+                                             },
+                                  "disk_status":  {
+                                                 "name":  "Free disk {resource}"
+                                             },
                                   "status":  {
                                                  "name":  "Status"
                                              },
@@ -111,6 +192,9 @@
                                                     },
                                   "last_request":  {
                                                        "state":  {
+                                                           "queued": "Queued",
+                                                           "running": "Running",
+                                                           "indeterminate": "Indeterminate",
                                                                      "pending":  "Pending",
                                                                      "applied":  "Applied",
                                                                      "rejected":  "Rejected",
@@ -132,6 +216,14 @@
                             }
                },
     "exceptions":  {
+        "confirm_restart": {"message": "Press Restart again within 30 seconds to confirm a graceful restart."},
+        "invalid_auth": {"message": "Renew this client's credential."},
+        "permission_denied": {"message": "This credential cannot perform the requested action."},
+        "invalid_patch": {"message": "Check the edited fields and their limits."},
+        "stale_config": {"message": "Settings changed. Review the current settings before applying again."},
+        "conflicting_request": {"message": "Check the previous request before submitting another change."},
+        "try_later": {"message": "The manager is busy. Wait before trying again."},
+        "uncertain_operation": {"message": "The outcome is unknown. Check the manager before submitting another request."},
                        "request_pending":  {
                                                "message":  "A request is already pending. Wait for runscaler to answer."
                                            },
