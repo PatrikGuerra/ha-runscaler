@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
 from typing import Any
 from urllib.parse import urlsplit
@@ -18,8 +20,18 @@ from .const import HEALTH_TIMEOUT
 class APIError(Exception):
     """Keep request credentials, private URLs and response bodies out of errors."""
 
-    def __init__(self, status: int = 0) -> None:
+    def __init__(self, status: int = 0, retry_after: str | None = None) -> None:
         self.status = status
+        self.delay = 0
+        if retry_after:
+            try:
+                self.delay = max(0, int(retry_after))
+            except ValueError:
+                try:
+                    deadline = parsedate_to_datetime(retry_after)
+                    self.delay = max(0, int((deadline - datetime.now(timezone.utc)).total_seconds()) + 1)
+                except (ValueError, TypeError, OverflowError):
+                    pass
         super().__init__(f"Management request failed ({status})")
 
 
@@ -59,7 +71,7 @@ class ManagerClient:
                     if response.status == 401:
                         raise ConfigEntryAuthFailed("Management credential expired or revoked")
                     if response.status != (200 if method == "GET" else 202):
-                        raise APIError(response.status)
+                        raise APIError(response.status, response.headers.get("Retry-After"))
                     body = bytearray()
                     async for part in response.content.iter_chunked(16384):
                         if len(body) + len(part) > 1024 * 1024:

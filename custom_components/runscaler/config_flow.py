@@ -49,6 +49,9 @@ class RunscalerConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 api = ManagerClient(async_get_clientsession(self.hass), entry.data[CONF_API_URL], user_input[CONF_API_TOKEN])
                 caps = await api.capabilities()
+                if "status:read" not in caps["actions"]:
+                    raise APIError(403)
+                await api.request("status")
             except ConfigEntryAuthFailed:
                 errors["base"] = "invalid_auth"
             except APIError:
@@ -63,6 +66,8 @@ class RunscalerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _configure(self, step: str, values: dict[str, Any] | None) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry() if step == "reconfigure" else None
+        if entry and hasattr(entry, "runtime_data") and entry.runtime_data.operation_pending:
+            return self.async_abort(reason="operation_pending")
         errors = {}
         if values is not None:
             url = values.get(CONF_API_URL, "").strip()
@@ -86,8 +91,8 @@ class RunscalerConfigFlow(ConfigFlow, domain=DOMAIN):
                     data = {CONF_API_URL: url.rstrip("/"), CONF_API_TOKEN: token, CONF_MANAGER_ID: uid}
                     title = "Runscaler"
             else:
-                uid = values[CONF_EXCHANGE_DIR]
-                data = {CONF_HEALTH_URL: values[CONF_HEALTH_URL], CONF_EXCHANGE_DIR: uid}
+                uid = values.get(CONF_EXCHANGE_DIR) or DEFAULT_EXCHANGE_DIR
+                data = {CONF_HEALTH_URL: values.get(CONF_HEALTH_URL) or DEFAULT_HEALTH_URL, CONF_EXCHANGE_DIR: uid}
                 health = await async_fetch_health(session, data[CONF_HEALTH_URL])
                 current = await self.hass.async_add_executor_job(exchange.read_current_config, Path(uid))
                 if health is None:
@@ -109,7 +114,7 @@ class RunscalerConfigFlow(ConfigFlow, domain=DOMAIN):
         schema = vol.Schema({
             vol.Optional(CONF_API_URL, default=defaults.get(CONF_API_URL, "")): str,
             vol.Optional(CONF_API_TOKEN): _SECRET,
-            vol.Required(CONF_HEALTH_URL, default=defaults.get(CONF_HEALTH_URL, DEFAULT_HEALTH_URL)): str,
-            vol.Required(CONF_EXCHANGE_DIR, default=defaults.get(CONF_EXCHANGE_DIR, DEFAULT_EXCHANGE_DIR)): str,
+            vol.Optional(CONF_HEALTH_URL, default=defaults.get(CONF_HEALTH_URL, DEFAULT_HEALTH_URL)): str,
+            vol.Optional(CONF_EXCHANGE_DIR, default=defaults.get(CONF_EXCHANGE_DIR, DEFAULT_EXCHANGE_DIR)): str,
         })
         return self.async_show_form(step_id=step, data_schema=schema, errors=errors)

@@ -264,6 +264,8 @@ class ResourceSensor(RunscalerEntity, SensorEntity):
         row = self.row or {}
         if self.kind == "disk":
             return row.get("free_percent")
+        if row.get("state") == "missing":
+            return None
         runtime = row.get("runtime") or {}
         if runtime.get("draining"):
             return "draining"
@@ -279,7 +281,7 @@ class ResourceSensor(RunscalerEntity, SensorEntity):
         if self.kind == "disk":
             return {field: row.get(field) for field in ("filesystem", "free_bytes", "total_bytes")}
         return {
-            **{k: row[k] for k in ("name", "ready", "idle", "busy", "provisioning", "removing") if k in row},
+            **{k: row[k] for k in ("name", "state", "ready", "idle", "busy", "provisioning", "removing", "last_connected") if k in row},
             **(row.get("metrics") or {}),
             **(row.get("runtime") or {}),
         }
@@ -318,7 +320,7 @@ class LastRequestSensor(RunscalerEntity, SensorEntity):
                 key="last_request",
                 translation_key="last_request",
                 device_class=SensorDeviceClass.ENUM,
-                options=["pending", "applied", "rejected", "timeout"],
+                options=["pending", "applied", "rejected", "timeout", "queued", "running", "indeterminate"],
             ),
             Platform.SENSOR,
         )

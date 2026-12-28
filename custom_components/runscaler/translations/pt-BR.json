@@ -35,6 +35,7 @@
             "forbidden": "Conceda permissão de leitura do estado."
         },
         "abort": {
+            "operation_pending": "Aguarde o fim da operação antes de trocar a conexão.",
             "already_configured": "Este gerenciador já está configurado.",
             "wrong_manager": "O servidor pertence a outro gerenciador.",
             "reauth_successful": "Acesso renovado.",
@@ -191,6 +192,9 @@
                                                     },
                                   "last_request":  {
                                                        "state":  {
+                                                           "queued": "Na fila",
+                                                           "running": "Em execução",
+                                                           "indeterminate": "Indeterminado",
                                                                      "pending":  "Pendente",
                                                                      "applied":  "Aplicado",
                                                                      "rejected":  "Recusado",
@@ -212,6 +216,14 @@
                             }
                },
     "exceptions":  {
+        "confirm_restart": {"message": "Pressione Reiniciar de novo em até 30 segundos para confirmar a reinicialização gradual."},
+        "invalid_auth": {"message": "Renove a credencial deste cliente."},
+        "permission_denied": {"message": "A credencial não permite esta ação."},
+        "invalid_patch": {"message": "Confira os campos alterados e seus limites."},
+        "stale_config": {"message": "A configuração mudou. Revise os valores atuais antes de aplicar de novo."},
+        "conflicting_request": {"message": "Confira a solicitação anterior antes de enviar outra alteração."},
+        "try_later": {"message": "O gerenciador está ocupado. Aguarde antes de tentar novamente."},
+        "uncertain_operation": {"message": "Resultado incerto. Confira o gerenciador antes de enviar outra solicitação."},
                        "request_pending":  {
                                                "message":  "Já existe um pedido pendente. Espere o runscaler responder."
                                            },

@@ -35,6 +35,7 @@
             "forbidden": "Grant status read access."
         },
         "abort": {
+            "operation_pending": "Wait for the active operation before switching connections.",
             "already_configured": "This manager is already configured.",
             "wrong_manager": "The server belongs to another manager.",
             "reauth_successful": "Access renewed.",
@@ -191,6 +192,9 @@
                                                     },
                                   "last_request":  {
                                                        "state":  {
+                                                           "queued": "Queued",
+                                                           "running": "Running",
+                                                           "indeterminate": "Indeterminate",
                                                                      "pending":  "Pending",
                                                                      "applied":  "Applied",
                                                                      "rejected":  "Rejected",
@@ -212,6 +216,14 @@
                             }
                },
     "exceptions":  {
+        "confirm_restart": {"message": "Press Restart again within 30 seconds to confirm a graceful restart."},
+        "invalid_auth": {"message": "Renew this client's credential."},
+        "permission_denied": {"message": "This credential cannot perform the requested action."},
+        "invalid_patch": {"message": "Check the edited fields and their limits."},
+        "stale_config": {"message": "Settings changed. Review the current settings before applying again."},
+        "conflicting_request": {"message": "Check the previous request before submitting another change."},
+        "try_later": {"message": "The manager is busy. Wait before trying again."},
+        "uncertain_operation": {"message": "The outcome is unknown. Check the manager before submitting another request."},
                        "request_pending":  {
                                                "message":  "A request is already pending. Wait for runscaler to answer."
                                            },

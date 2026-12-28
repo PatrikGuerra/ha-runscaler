@@ -57,7 +57,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(RunscalerButton(coordinator, d) for d in BUTTONS)
+    async_add_entities(
+        RunscalerButton(coordinator, d) for d in BUTTONS if coordinator.supports_button(d.key)
+    )
 
 
 class RunscalerButton(RunscalerEntity, ButtonEntity):
@@ -65,6 +67,10 @@ class RunscalerButton(RunscalerEntity, ButtonEntity):
 
     def __init__(self, coordinator: RunscalerCoordinator, description: RunscalerButtonDescription) -> None:
         super().__init__(coordinator, description, Platform.BUTTON)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.can_press(self.entity_description.key)
 
     async def async_press(self) -> None:
         await self.entity_description.press_fn(self.coordinator)

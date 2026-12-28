@@ -2,24 +2,24 @@
 
 # ha-runscaler
 
-Home Assistant integration for [runscaler](https://github.com/PatrikGuerra/runscaler/tree/feature/homeassistant), a fork of [ysya/runscaler](https://github.com/ysya/runscaler) that runs ephemeral GitHub Actions runners as Docker containers.
+Home Assistant integration for [runscaler](https://github.com/PatrikGuerra/runscaler/tree/main), a fork of [ysya/runscaler](https://github.com/ysya/runscaler) that runs ephemeral GitHub Actions runners as Docker containers.
 
 The integration shows the runner state, jobs, disk and log in Home Assistant. It can also change a closed list of settings, and restart or stop runscaler.
 
 ## The runscaler side
 
-This integration needs the fork, not upstream runscaler. Everything it relies on lives on the fork's [`feature/homeassistant`](https://github.com/PatrikGuerra/runscaler/tree/feature/homeassistant) branch:
+Use a fork build that includes the features you enable. These links target the main branch.
 
 | Part | Where |
 |---|---|
-| Request handling (the trust boundary) | [`internal/inbox`](https://github.com/PatrikGuerra/runscaler/tree/feature/homeassistant/internal/inbox) |
-| JSON contract | [`internal/inbox/testdata/contract`](https://github.com/PatrikGuerra/runscaler/tree/feature/homeassistant/internal/inbox/testdata/contract) |
-| Host setup and compose file | [`deploy/homeassistant`](https://github.com/PatrikGuerra/runscaler/tree/feature/homeassistant/deploy/homeassistant) |
-| Image | `ghcr.io/patrikguerra/runscaler:v0.23.0-ha.3` (arm64 and amd64), built by [`images.yml`](https://github.com/PatrikGuerra/runscaler/blob/feature/homeassistant/.github/workflows/images.yml) on `v*-ha.*` tags |
+| Request handling (the trust boundary) | [`internal/inbox`](https://github.com/PatrikGuerra/runscaler/tree/main/internal/inbox) |
+| JSON contract | [`internal/inbox/testdata/contract`](https://github.com/PatrikGuerra/runscaler/tree/main/internal/inbox/testdata/contract) |
+| Host setup and compose file | [`deploy/isolated-runners`](https://github.com/PatrikGuerra/runscaler/tree/main/deploy/isolated-runners) |
+| HTTPS setup and grants | [Management API](https://github.com/PatrikGuerra/runscaler/blob/main/docs/management-api.md) |
 
-The fork is distributed under the [Sustainable Use License](https://github.com/PatrikGuerra/runscaler/blob/feature/homeassistant/LICENSE), like upstream.
+The fork is distributed under the [Sustainable Use License](https://github.com/PatrikGuerra/runscaler/blob/main/LICENSE), like upstream.
 
-## How it works
+## How file exchange works
 
 ```text
 Home Assistant (network_mode: host)
@@ -34,10 +34,10 @@ The integration never talks to Docker. It only writes a JSON request. runscaler 
 
 A copy of the fork's contract lives in `tests/fixtures/contract/`, and the tests check that the integration writes the same shape.
 
-## Requirements
+## File exchange requirements
 
 - Home Assistant **Container** 2026.11 or newer.
-- runscaler from the fork, with `RUNNER_EXCHANGE_DIR` set, `/healthz` published on `127.0.0.1:8089`, and `log-file = "/var/log/runner/runner.log"` with `exchange/logs` mounted there (runscaler running as root only logs under `/var/log`). See [`deploy/homeassistant/README.md`](https://github.com/PatrikGuerra/runscaler/blob/feature/homeassistant/deploy/homeassistant/README.md) in the fork.
+- runscaler from the fork, with `RUNNER_EXCHANGE_DIR` set, `/healthz` published on `127.0.0.1:8089`, and `log-file = "/var/log/runner/runner.log"` with `exchange/logs` mounted there (runscaler running as root only logs under `/var/log`). See [`deploy/isolated-runners/README.md`](https://github.com/PatrikGuerra/runscaler/blob/main/deploy/isolated-runners/README.md) in the fork.
 - The host folder `/opt/runscaler/exchange` mounted into the Home Assistant container at `/runscaler-exchange`.
 
 ## Install
@@ -63,7 +63,36 @@ scp -r custom_components/runscaler <user>@<host>:/tmp/runscaler
 ssh <user>@<host> 'sudo mkdir -p /opt/homeassistant/config/custom_components && sudo rm -rf /opt/homeassistant/config/custom_components/runscaler && sudo mv /tmp/runscaler /opt/homeassistant/config/custom_components/'
 ```
 
-### Set it up
+### Set up HTTPS
+
+Use a manager build containing the [v2 contract](https://github.com/PatrikGuerra/runscaler/blob/main/internal/management/contract/openapi.yaml).
+Configure a certificate trusted by Home Assistant. Create a dedicated credential
+with `status:read` and explicitly selected groups. Under **Settings → Devices &
+services**, add Runscaler or choose **Reconfigure** on an existing entry.
+Supply the HTTPS origin (for example `https://manager.example:8443`) and paste
+the credential in the masked token field. The health URL and exchange folder
+apply only to file exchange. HTTPS verifies the certificate and rejects redirects.
+Protect Home Assistant configuration and backups. Rotate credentials locally
+and use the reauthentication prompt to replace them.
+
+Status refreshes every ten seconds. Grant `config:read` to see startup values
+and `settings:read` for single-group drafts. Specify fields and grant
+`settings:write` plus global `restart` only for clients allowed to drain the
+manager. Editing another value preserves automatic standby. Apply submits
+only edited fields with the original ETag. After a conflict, review the draft
+and discard it to load the latest values before editing again.
+
+Press Restart twice within 30 seconds to confirm. Home Assistant keeps accepted
+operation IDs through reloads, polls the original operation after reconnects
+and fires the existing completion event once per terminal result. If acceptance
+is uncertain, check the manager before issuing another request. The integration
+never resubmits an HTTPS request through files.
+
+Wait for pending work to finish before switching an existing entry back to
+file exchange. Clear the HTTPS URL and credential, then verify the folder
+and health endpoint. Reconfiguration keeps the entry and its entity IDs.
+
+### Set up file exchange
 
 1. Go to **Settings → Devices & services → Add integration** and search for **Runscaler**.
 2. Accept the defaults:
@@ -186,4 +215,4 @@ pytest -q
 
 ## License
 
-[MIT](LICENSE). The runscaler fork this integration talks to has its own license, the [Sustainable Use License](https://github.com/PatrikGuerra/runscaler/blob/feature/homeassistant/LICENSE).
+[MIT](LICENSE). The runscaler fork this integration talks to has its own license, the [Sustainable Use License](https://github.com/PatrikGuerra/runscaler/blob/main/LICENSE).

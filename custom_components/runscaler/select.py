@@ -34,7 +34,7 @@ class RunscalerLogLevel(RunscalerEntity, SelectEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.coordinator.draft is not None
+        return super().available and self.coordinator.draft is not None and self.coordinator.can_edit("logLevel")
 
     @property
     def current_option(self) -> str | None:

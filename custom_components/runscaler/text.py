@@ -51,7 +51,7 @@ class RunscalerText(RunscalerEntity, TextEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.coordinator.draft is not None
+        return super().available and self.coordinator.draft is not None and self.coordinator.can_edit(self.entity_description.field)
 
     @property
     def native_value(self) -> str | None:

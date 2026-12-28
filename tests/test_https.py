@@ -10,8 +10,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from custom_components.runscaler.const import EVENT_REQUEST_FINISHED
 from custom_components.runscaler.api import APIError, ManagerClient
 from custom_components.runscaler.const import CONF_API_TOKEN, CONF_API_URL, CONF_MANAGER_ID, DOMAIN
 
@@ -120,3 +122,93 @@ async def test_large_response_is_rejected(hass, aioclient_mock):
     aioclient_mock.get(BASE + "status", text=" " * (1024 * 1024) + "{}")
     with pytest.raises(APIError):
         await api.request("status")
+
+
+async def test_read_only_has_no_controls(hass, aioclient_mock):
+    entry = await _https_entry(hass, aioclient_mock, CAPS, STATUS)
+    coordinator = entry.runtime_data
+    assert not coordinator.can_press("restart")
+    assert not coordinator.can_edit("maxRunners")
+    assert hass.states.get("button.runscaler_restart") is None
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_action("restart")
+    assert all(str(call[1]).startswith(BASE) for call in aioclient_mock.mock_calls)
+
+
+async def test_accepted_restart_survives_reload(hass, aioclient_mock):
+    caps = {**CAPS, "actions": ["status:read", "restart"], "groups": ["*"]}
+    entry = await _https_entry(hass, aioclient_mock, caps, STATUS)
+    coordinator = entry.runtime_data
+    events = []
+    hass.bus.async_listen(EVENT_REQUEST_FINISHED, events.append)
+    operation_id = str(uuid4())
+    aioclient_mock.post(BASE + "actions/restart", status=202, json={"id": operation_id, "state": "queued"})
+    with pytest.raises(HomeAssistantError) as confirm:
+        await coordinator.async_action("restart")
+    assert confirm.value.translation_key == "confirm_restart"
+    await coordinator.async_action("restart")
+    assert coordinator.last_request["state"] == "queued"
+    assert not events
+    aioclient_mock.get(BASE + "operations/" + operation_id, json={"id": operation_id, "state": "draining"})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.last_request["state"] == "running"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(BASE + "operations/" + operation_id, json={"id": operation_id, "state": "succeeded"})
+    aioclient_mock.get(BASE + "status", json=STATUS)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    assert events[0].data["id"] == operation_id
+    assert events[0].data["ok"]
+    assert not coordinator.operation_pending
+
+
+async def test_settings_etag_and_stale_draft(hass, aioclient_mock):
+    caps = {**CAPS, "actions": ["status:read", "settings:read", "settings:write", "restart"],
+            "groups": ["*"], "fields": ["min_runners", "max_runners"]}
+    aioclient_mock.get(BASE + "settings", json={"min_runners": "auto", "max_runners": 1}, headers={"ETag": '"one"'})
+    entry = await _https_entry(hass, aioclient_mock, caps, STATUS)
+    c = entry.runtime_data
+    assert c.can_edit("maxRunners") and not c.can_edit("logLevel")
+    c.set_draft("maxRunners", 2)
+    aioclient_mock.patch(BASE + "settings", status=412)
+    with pytest.raises(HomeAssistantError) as stale:
+        await c.async_apply_config()
+    assert stale.value.translation_key == "stale_config"
+    assert c.draft["maxRunners"] == 2
+    assert not c.operation_pending
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(BASE + "status", json=STATUS)
+    aioclient_mock.get(BASE + "settings", json={"min_runners": 0, "max_runners": 1}, headers={"ETag": '"two"'})
+    await c.async_refresh()
+    assert c.draft["minRunners"] == "auto"
+    with pytest.raises(HomeAssistantError):
+        await c.async_apply_config()
+    c.discard_draft()
+    assert c.draft["minRunners"] == 0
+    c.set_draft("maxRunners", 2)
+    aioclient_mock.patch(BASE + "settings", status=202, json={"id": str(uuid4()), "state": "queued"})
+    await c.async_apply_config()
+    method, url, payload, headers = aioclient_mock.mock_calls[-1][:4]
+    assert method == "PATCH"
+    assert payload == {"max_runners": 2}
+    assert headers["If-Match"] == '"two"'
+    assert headers["Idempotency-Key"]
+    assert not c.can_press("restart")
+
+
+async def test_permission_failure_never_falls_back(hass, aioclient_mock):
+    caps = {**CAPS, "actions": ["status:read", "restart"], "groups": ["*"]}
+    entry = await _https_entry(hass, aioclient_mock, caps, STATUS)
+    c = entry.runtime_data
+    with pytest.raises(HomeAssistantError):
+        await c.async_action("restart")
+    aioclient_mock.post(BASE + "actions/restart", status=403)
+    with pytest.raises(HomeAssistantError) as denied:
+        await c.async_action("restart")
+    assert denied.value.translation_key == "permission_denied"
+    assert not c.can_press("restart")
+    assert not hasattr(c, "exchange_dir")
