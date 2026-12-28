@@ -1,13 +1,20 @@
 """HTTPS-only entries and credential handling."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
+import ssl
 from uuid import uuid4
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant import config_entries
+from homeassistant.helpers import entity_registry as er
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.exceptions import HomeAssistantError
@@ -16,6 +23,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from custom_components.runscaler.const import EVENT_REQUEST_FINISHED
 from custom_components.runscaler.api import APIError, ManagerClient
 from custom_components.runscaler.const import CONF_API_TOKEN, CONF_API_URL, CONF_MANAGER_ID, DOMAIN
+from custom_components.runscaler.const import CONF_HEALTH_URL, CONF_EXCHANGE_DIR
+
+from .conftest import HEALTH, HEALTH_URL
 
 URL = "https://manager.example:8443"
 BASE = URL + "/api/v2/"
@@ -212,3 +222,130 @@ async def test_permission_failure_never_falls_back(hass, aioclient_mock):
     assert denied.value.translation_key == "permission_denied"
     assert not c.can_press("restart")
     assert not hasattr(c, "exchange_dir")
+
+
+async def test_switch_connection_in_place(hass, aioclient_mock, exchange_dir):
+    files = {CONF_HEALTH_URL: HEALTH_URL, CONF_EXCHANGE_DIR: str(exchange_dir)}
+    entry = MockConfigEntry(domain=DOMAIN, data=files, unique_id=str(exchange_dir))
+    entry.add_to_hass(hass)
+    aioclient_mock.get(HEALTH_URL, json=HEALTH)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    entity = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_busy_runners")
+    assert entity and hass.states.get(entity).state == "0"
+
+    async def switch(data):
+        flow = await entry.start_reconfigure_flow(hass)
+        assert flow["step_id"] == "reconfigure"
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], data)
+        assert result["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done()
+        assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_busy_runners") == entity
+
+    aioclient_mock.get(BASE + "capabilities", json=CAPS)
+    aioclient_mock.get(BASE + "status", json=STATUS)
+    await switch({CONF_API_URL: URL, CONF_API_TOKEN: ENTRY[CONF_API_TOKEN]})
+    assert hass.states.get(entity).state == "2"
+    assert CONF_EXCHANGE_DIR not in entry.data
+    await switch({**files, CONF_API_URL: ""})
+    assert hass.states.get(entity).state == "0"
+    assert CONF_API_TOKEN not in entry.data
+    assert CONF_API_URL not in entry.data
+
+
+async def test_grants_are_refreshed_on_reconnect(hass, aioclient_mock):
+    caps = {**CAPS, "actions": ["status:read", "restart"], "groups": ["*"]}
+    entry = await _https_entry(hass, aioclient_mock, caps, STATUS)
+    c = entry.runtime_data
+    assert c.can_press("restart")
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(BASE + "status", status=503, headers={"Retry-After": "45"})
+    await c.async_refresh()
+    assert not c.last_update_success
+    assert not c.can_press("restart")
+    count = aioclient_mock.call_count
+    await c.async_refresh()
+    assert aioclient_mock.call_count == count
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(BASE + "capabilities", json=CAPS)
+    aioclient_mock.get(BASE + "status", json=STATUS)
+    c._next_check = 0
+    await c.async_refresh()
+    assert c.last_update_success
+    assert not c.can_press("restart")
+    assert len(c.data.groups) == 1
+
+
+async def test_revoked_token_never_sends_files(hass, aioclient_mock):
+    entry = await _https_entry(hass, aioclient_mock, CAPS, STATUS)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(BASE + "status", status=401)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert not entry.runtime_data.last_update_success
+    assert aioclient_mock.call_count == 1
+    assert entry.data == ENTRY
+    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["context"]["source"] == "reauth"
+
+
+async def test_reject_untrusted_certificate_before_sending_token(hass, tmp_path, socket_enabled):
+    key = ed25519.Ed25519PrivateKey.generate()
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(hours=1))
+        .sign(key, algorithm=None)
+    )
+    cert_path = tmp_path / "cert.pem"
+    key_path = tmp_path / "private.pem"
+
+    def prepare_tls():
+        cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+        key_path.write_bytes(key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ))
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_path, key_path)
+        return context
+
+    connected = []
+
+    class Probe(BaseHTTPRequestHandler):
+        def do_GET(self):
+            connected.append(True)
+            self.send_error(403)
+
+    def start_probe():
+        server = HTTPServer(("127.0.0.1", 0), Probe)
+        server.timeout = 4
+        server.socket = prepare_tls().wrap_socket(server.socket, server_side=True)
+        return server
+
+    with await hass.async_add_executor_job(start_probe) as server:
+        waiting = hass.async_add_executor_job(server.handle_request)
+        port = server.server_port
+        api = ManagerClient(async_get_clientsession(hass), f"https://127.0.0.1:{port}", ENTRY[CONF_API_TOKEN])
+        with pytest.raises(APIError) as failure:
+            await api.capabilities()
+        await waiting
+        assert not connected
+        assert ENTRY[CONF_API_TOKEN] not in str(failure.value)
+
+
+async def test_reauth_rejects_a_different_server(hass, aioclient_mock):
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY, unique_id=IDENTITY)
+    entry.add_to_hass(hass)
+    flow = await entry.start_reauth_flow(hass)
+    aioclient_mock.get(BASE + "capabilities", json={**CAPS, CONF_MANAGER_ID: str(uuid4())})
+    aioclient_mock.get(BASE + "status", json=STATUS)
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {CONF_API_TOKEN: "other"})
+    assert result["reason"] == "wrong_manager"
+    assert entry.data == ENTRY
